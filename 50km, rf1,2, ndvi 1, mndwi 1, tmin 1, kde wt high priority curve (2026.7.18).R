@@ -1,5 +1,5 @@
 ############################################
-#50-100km, 1:5PA, LAPI and HEPI, temporal redone (rf 1,2), ndvi 1, mndwi 1, temp 1, 
+#50-100km, 1:5PA, LAPI and HEPI maps no white, temporal redone (rf 1,2), ndvi 1, mndwi 1, temp 1, 
 #you should continue with this one.
 # SECTION 0 — GLOBAL VARIABLES & PARAMETERS
 #
@@ -59,12 +59,11 @@ lc_dir <- paste0(
 # Root output directory — all results written under here
 output_dir <- paste0(
   "Z:/home/sdm/sdm, kde/",
-  "SDM_v2_fullpipeline with LWI 50km, 1.5pa, (rf 1,2), ndvi 1, mndwi 1, temp 1, wt high priority curve (2026.7.18)"
+  "SDM_v2_fullpipeline with LWI 50km, 1.5pa, (rf 1,2), ndvi 1, mndwi 1, temp 1, wt high priority curve, HEPI, LAPI maps better (2026.10.28)"
 )
 
 # Sub-directory for model-specific results
 results_dir <- file.path(output_dir, "model_results")
-
 
 
 # ============================================================
@@ -84,9 +83,9 @@ results_dir <- file.path(output_dir, "model_results")
 #    - Duplicate land-cover entries removed.
 #    - Raw current-month climate retained as lag 0.
 #
-#  NOTE: ANOMALY_VARS in 0.5 is intentionally left in
-#  place — it still builds clim_means, which is the
-#  ingredient store used to construct lag rasters.
+#  NOTE: CLIM_MEAN_VARS in 0.5 builds clim_means, the
+#  climatological monthly means used as the fallback
+#  ingredient store for lag rasters in section 1.1.
 # ============================================================
 
 candidate_variables <- c(
@@ -141,15 +140,13 @@ candidate_variables <- c(
 )
 
 
-
-
 # ============================================================
-# 0.5  ANOMALY AND LAG VARIABLE DEFINITIONS
+# 0.5  CLIMATOLOGY AND LAG VARIABLE DEFINITIONS
 # ============================================================
 
-# Variables for which climatological means are computed and
-# used to derive anomaly features
-ANOMALY_VARS <- c("precip_mm", "NDVI", "MNDWI")
+# Variables for which climatological monthly means are built.
+# These means are the fallback ingredient store for lag rasters.
+CLIM_MEAN_VARS <- c("precip_mm", "NDVI", "MNDWI")
 
 # Variables for which lag 1, 2, and 3 month rasters are built
 LAG_VARS <- c("precip", "MNDWI", "NDVI", "tmin_c")
@@ -184,17 +181,11 @@ TEST_START_DATE <- "2023-07-01"   # First date in temporal test period
 
 
 # ============================================================
-# 0.9  RISK AND SEASON PARAMETERS
+# 0.9  RISK PARAMETERS
 # ============================================================
 
 # Suitability threshold above which a pixel is considered at risk
 RISK_THRESHOLD <- 0.6
-
-# Uganda wet season calendar months (integer)
-WET_MONTHS <- c(3L, 4L, 5L, 10L, 11L)      # Mar–May, Oct–Nov
-
-# Uganda dry season calendar months (integer)
-DRY_MONTHS <- c(1L, 2L, 6L, 7L, 8L, 12L)  # Jan–Feb, Jun–Aug, Dec
 
 
 # ============================================================
@@ -299,19 +290,11 @@ cat(sprintf("Risk threshold     : %.2f\n", RISK_THRESHOLD))
 cat(sprintf("LC attribution     : %s vs %s\n", LC_ATTR_YEAR_A, LC_ATTR_YEAR_B))
 cat(sprintf("Train end date     : %s\n", TRAIN_END_DATE))
 cat(sprintf("Test start date    : %s\n", TEST_START_DATE))
-cat(sprintf("Wet months         : %s\n",
-            paste(month.name[WET_MONTHS], collapse = ", ")))
-cat(sprintf("Dry months         : %s\n",
-            paste(month.name[DRY_MONTHS], collapse = ", ")))
 cat(sprintf("Candidate vars     : %d\n", length(candidate_variables)))
-cat(sprintf("Anomaly vars       : %s\n", paste(ANOMALY_VARS, collapse = ", ")))
 cat(sprintf("Lag vars           : %s\n", paste(LAG_VARS, collapse = ", ")))
 cat(sprintf("IGBP classes       : %d\n", length(IGBP_CLASS_MAP)))
 
 cat("\nProceed to section_0_1_directory_setup.R\n\n")
-
-
-
 
 
 ############################################
@@ -502,8 +485,6 @@ cat(sprintf("%-20s %s\n", "logs:",       dir_logs))
 cat("\nProceed to section_0_2_dependencies.R\n\n")
 
 
-
-
 ############################################
 # SECTION 0.2 — DEPENDENCIES
 #
@@ -529,8 +510,6 @@ if (!exists(".log")) {
   # Define a silent fallback if log helper not yet created
   .log <- function(msg) invisible(NULL)
 }
-
-
 
 
 # ============================================================
@@ -600,8 +579,6 @@ required_packages <- c(
 )
 
 
-
-
 # ============================================================
 # 0.2.2  INSTALL MISSING PACKAGES
 # ============================================================
@@ -663,28 +640,6 @@ if (length(load_errors) > 0L) {
 }
 
 cat("All packages loaded successfully.\n\n")
-
-
-# ============================================================
-# 0.2.4  EXPLICITLY EXCLUDE MAXENT
-#         Guards against maxnet being loaded by a dependency
-#         or previous session and contaminating predictions.
-# ============================================================
-
-loaded_now <- .packages()   # Names of all currently loaded packages
-
-if ("maxnet" %in% loaded_now) {
-  # Detach maxnet if it somehow loaded
-  tryCatch(
-    detach("package:maxnet", unload = TRUE, character.only = TRUE),
-    error = function(e) NULL   # Ignore error if detach fails
-  )
-  cat("WARNING: maxnet was loaded and has been detached.\n")
-  cat("MaxEnt is excluded from this pipeline.\n\n")
-} else {
-  cat("Confirmed: maxnet is NOT loaded.\n")
-  cat("Models in use: RF, XGBoost, BRT, Ensemble.\n\n")
-}
 
 
 # ============================================================
@@ -786,10 +741,7 @@ cat("SECTION 0.2 COMPLETE\n")
 cat("===================================================\n\n")
 cat(sprintf("Packages loaded    : %d\n", length(required_packages)))
 cat(sprintf("Parallel cores     : %d\n", n_cores))
-cat(sprintf("MaxEnt excluded    : %s\n",
-            if (!"maxnet" %in% .packages()) "YES" else "NO — CHECK!"))
 cat("\nProceed to section_1_0_occurrence_loading.R\n\n")
-
 
 
 ############################################
@@ -1306,7 +1258,6 @@ cat(sprintf("Months represented   : %s\n",
 cat("\nProceed to section_1_1_climate_processing.R\n\n")
 
 
-
 ############################################
 # SECTION 1.1 — CLIMATE PROCESSING
 #
@@ -1319,7 +1270,6 @@ cat("\nProceed to section_1_1_climate_processing.R\n\n")
 #   yearmonth_weather_cache[[yr]][[m]]
 #   monthly_weather_cache[[m]]
 #   clim_means[[var]][[m]]
-#   .compute_anomaly()
 #   .get_lag_raster()
 ############################################
 
@@ -1327,7 +1277,7 @@ cat("===================================================\n")
 cat("SECTION 1.1 — CLIMATE PROCESSING\n")
 cat("===================================================\n\n")
 
-required_objects <- c("weather_dir", "ANOMALY_VARS", "LAG_VARS",
+required_objects <- c("weather_dir", "CLIM_MEAN_VARS", "LAG_VARS",
                       "GLOBAL_SEED", ".log", ".parse_year", ".safe_resample")
 missing_obj <- required_objects[!sapply(required_objects, exists)]
 if (length(missing_obj) > 0L) {
@@ -1545,99 +1495,42 @@ if (length(valid_years) == 0L) {
 
 cat("Building clim_means...\n")
 
-ANOMALY_VARS_AVAIL <- intersect(
-  ANOMALY_VARS,
+CLIM_MEAN_VARS_AVAIL <- intersect(
+  CLIM_MEAN_VARS,
   unique(unlist(lapply(
     monthly_weather_cache[valid_months],
     function(r) if (!is.null(r)) names(r) else NULL
   )))
 )
 
-missing_anom <- setdiff(ANOMALY_VARS, ANOMALY_VARS_AVAIL)
-if (length(missing_anom) > 0L) {
+missing_clim <- setdiff(CLIM_MEAN_VARS, CLIM_MEAN_VARS_AVAIL)
+if (length(missing_clim) > 0L) {
   warning(sprintf(
-    "ANOMALY_VARS not found in weather rasters: %s",
+    "CLIM_MEAN_VARS not found in weather rasters: %s",
     paste(missing_anom, collapse = ", ")
   ))
 }
 
 clim_means <- list()
-for (vname in ANOMALY_VARS_AVAIL) {
+for (vname in CLIM_MEAN_VARS_AVAIL) {
   clim_means[[vname]] <- vector("list", 12L)
 }
 
 for (m_num in valid_months) {
   clim_r <- monthly_weather_cache[[m_num]]
   if (is.null(clim_r)) next
-  for (vname in ANOMALY_VARS_AVAIL) {
+  for (vname in CLIM_MEAN_VARS_AVAIL) {
     if (!vname %in% names(clim_r)) next
     clim_means[[vname]][[m_num]] <- clim_r[[vname]]
   }
 }
 
 cat("clim_means coverage:\n")
-for (vname in ANOMALY_VARS_AVAIL) {
+for (vname in CLIM_MEAN_VARS_AVAIL) {
   n_avail <- sum(!sapply(clim_means[[vname]], is.null))
   cat(sprintf("  %-12s : %d / 12 months\n", vname, n_avail))
 }
 cat("\n")
-
-
-# ============================================================
-# PART G — ANOMALY HELPER FUNCTION
-# ============================================================
-
-.compute_anomaly <- function(raw_raster, var_name, month_num) {
-  
-  month_num <- as.integer(month_num)
-  
-  if (!var_name %in% names(clim_means)) {
-    warning(sprintf(".compute_anomaly: '%s' not in clim_means", var_name))
-    return(NULL)
-  }
-  
-  clim_r <- clim_means[[var_name]][[month_num]]
-  
-  if (is.null(clim_r)) {
-    warning(sprintf(".compute_anomaly: no climatological mean for %s month %d",
-                    var_name, month_num))
-    return(NULL)
-  }
-  
-  if (!var_name %in% names(raw_raster)) {
-    warning(sprintf(".compute_anomaly: '%s' not in raw_raster layers", var_name))
-    return(NULL)
-  }
-  
-  raw_layer <- raw_raster[[var_name]]
-  
-  clim_aligned <- tryCatch(
-    .safe_resample(clim_r, raw_layer, method = "bilinear",
-                   label = paste0("clim_", var_name)),
-    error = function(e) NULL
-  )
-  
-  if (is.null(clim_aligned)) return(NULL)
-  
-  anom <- tryCatch(
-    raw_layer - clim_aligned,
-    error = function(e) {
-      warning(sprintf(".compute_anomaly subtraction failed for %s: %s",
-                      var_name, e$message))
-      NULL
-    }
-  )
-  
-  if (!is.null(anom)) {
-    names(anom) <- paste0(tolower(var_name), "_anomaly")
-  }
-  
-  anom
-}
-
-
-
-
 
 
 # ============================================================
@@ -1696,10 +1589,6 @@ cat("precip_lag3:", !is.null(.get_lag_raster("clim", 4L, 3L, "precip")), "\n")
 cat("mndwi_lag3: ", !is.null(.get_lag_raster("clim", 4L, 3L, "MNDWI")),  "\n")
 
 
-
-
-
-
 # ============================================================
 # PART I — VERIFY HELPERS WITH SPOT CHECK
 # ============================================================
@@ -1714,14 +1603,6 @@ if (!is.null(test_wx)) {
   
   cat(sprintf("  Test raster: %s month %d | layers: %s\n",
               test_yr, test_month, paste(names(test_wx), collapse = ", ")))
-  
-  for (av in ANOMALY_VARS_AVAIL) {
-    anom_test <- .compute_anomaly(test_wx, av, test_month)
-    cat(sprintf("  .compute_anomaly('%s', %d): %s\n",
-                av, test_month,
-                if (!is.null(anom_test)) paste("OK —", names(anom_test))
-                else "NULL (check clim_means coverage)"))
-  }
   
   for (lv in LAG_VARS) {
     for (ls in 1:3) {
@@ -1753,12 +1634,9 @@ cat(sprintf("monthly_weather_cache   : %d months ready\n", length(valid_months))
 cat(sprintf("yearmonth_weather_cache : %d years, %d entries\n",
             length(valid_years), sum(ym_counts)))
 cat(sprintf("clim_means              : %d variable(s)\n", length(clim_means)))
-cat(sprintf("ANOMALY_VARS available  : %s\n",
-            paste(ANOMALY_VARS_AVAIL, collapse = ", ")))
 cat(sprintf("LAG_VARS                : %s\n", paste(LAG_VARS, collapse = ", ")))
-cat("Helpers ready: .get_ym_raster(), .compute_anomaly(), .get_lag_raster()\n")
+cat("Helpers ready: .get_ym_raster(), .get_lag_raster()\n")
 cat("\nProceed to section_1_2_static_processing.R\n\n")
-
 
 
 ############################################
@@ -2123,9 +2001,6 @@ cat(sprintf("Reference grid   : %d rows x %d cols | res %.4f deg\n",
 cat("\nNOTE: elevation_m is retained for reference only.\n")
 cat("      slope_deg and aspect_deg are the modelling predictors.\n")
 cat("\nProceed to section_1_3_land_cover_processing.R\n\n")
-
-
-
 
 
 ############################################
@@ -2496,7 +2371,6 @@ cat("\nIMPORTANT: Delete any existing\n")
 cat("Uganda_LC_1km_proportions_YYYY.tif files\n")
 cat("before rerunning to force fresh upscaling.\n")
 cat("\nProceed to section_1_4_lc_change_assessment.R\n\n")
-
 
 
 ############################################
@@ -2925,8 +2799,6 @@ cat(sprintf("mean_lc_raster           : %d layers (%s to %s)\n",
 cat("\nProceed to section_1_5_occurrence_extraction.R\n\n")
 
 
-
-
 ############################################
 # SECTION 1.5 — OCCURRENCE EXTRACTION
 #
@@ -2952,8 +2824,8 @@ cat("===================================================\n\n")
 required_objects <- c("presence_data", "monthly_weather_cache",
                       "yearmonth_weather_cache", "clim_means",
                       "annual_lc_cache", "topography", "ruminant_density",
-                      "RVF_CLASS_NAMES", "ANOMALY_VARS", "LAG_VARS",
-                      ".get_ym_raster", ".compute_anomaly",
+                      "RVF_CLASS_NAMES", "LAG_VARS",
+                      ".get_ym_raster",
                       ".get_lag_raster", "output_dir")
 missing_obj <- required_objects[!sapply(required_objects, exists)]
 if (length(missing_obj) > 0L)
@@ -3159,9 +3031,6 @@ cat(sprintf("sdm_points_df : %d rows x %d columns\n",
 cat("\nProceed to section_1_6_pa_generation.R\n\n")
 
 
-
-
-
 ############################################
 # SECTION 1.6 — PSEUDO-ABSENCE GENERATION
 #
@@ -3362,9 +3231,6 @@ cat(sprintf("achieved ratio    : 1:%.2f\n\n",
 cat("\nProceed to section 1.7 below\n\n")
 
 
-
-
-
 ############################################
 # SECTION 1.7 — PSEUDO-ABSENCE EXTRACTION
 #
@@ -3405,7 +3271,7 @@ required_objects <- c("pseudo_absence_sf", "presence_sf", "sdm_points_df",
                       "monthly_weather_cache", "yearmonth_weather_cache",
                       "clim_means", "annual_lc_cache", "topography",
                       "ruminant_density", "RVF_CLASS_NAMES", "LAG_VARS",
-                      ".get_ym_raster", ".compute_anomaly",
+                      ".get_ym_raster",
                       ".get_lag_raster", "UTM_CRS", "PA_RATIO",
                       "GLOBAL_SEED", "output_dir")
 missing_obj <- required_objects[!sapply(required_objects, exists)]
@@ -3701,9 +3567,6 @@ cat(sprintf("occurrence_id range: %d to %d\n",
 cat("\nProceed to section_1_8_9_10.R\n\n")
 
 
-
-
-
 ############################################
 # SECTION 1.8 — DATA COMBINATION & SPATIAL CV
 #
@@ -3918,12 +3781,6 @@ cat(sprintf("combined_complete: %d rows (presence=%d, absence=%d)\n",
 cat("\nProceed to section_1.9b\n\n")
 
 
-
-
-
-
-
-
 ############################################
 # SECTION 1.10 — MONTHLY OCCURRENCE PLOT
 #
@@ -3932,7 +3789,7 @@ cat("\nProceed to section_1.9b\n\n")
 # section 1.5. sdm_points_df retains all
 # extracted columns including month_num.
 #
-# REQUIRES: 1.5 (sdm_points_df), 0 (WET_MONTHS)
+# REQUIRES: 1.5 (sdm_points_df)
 # PRODUCES: monthly_occurrence_barplot.png
 #           monthly_occurrence_summary.csv
 ############################################
@@ -3941,7 +3798,7 @@ cat("===================================================\n")
 cat("SECTION 1.10 — MONTHLY OCCURRENCE ANALYSIS\n")
 cat("===================================================\n\n")
 
-required_objects <- c("sdm_points_df", "WET_MONTHS",
+required_objects <- c("sdm_points_df",
                       "dir_figures", "dir_tables", ".log")
 missing_obj <- required_objects[!sapply(required_objects, exists)]
 if (length(missing_obj) > 0L)
@@ -3965,23 +3822,15 @@ month_counts <- as.data.frame(
 )
 names(month_counts)      <- c("month_name", "count")
 month_counts$month_num   <- 1:12
-month_counts$season      <- ifelse(month_counts$month_num %in% WET_MONTHS,
-                                   "Wet", "Dry")
 
 # ── Summary statistics ─────────────────────────────────────────────────────────
 peak_month <- month_counts$month_name[which.max(month_counts$count)]
 low_month  <- month_counts$month_name[which.min(month_counts$count)]
-wet_total  <- sum(month_counts$count[month_counts$season == "Wet"])
-dry_total  <- sum(month_counts$count[month_counts$season == "Dry"])
 
 cat(sprintf("Peak month      : %s (%d occurrences)\n",
             peak_month, max(month_counts$count)))
 cat(sprintf("Lowest month    : %s (%d occurrences)\n",
             low_month, min(month_counts$count)))
-cat(sprintf("Wet season total: %d\n", wet_total))
-cat(sprintf("Dry season total: %d\n", dry_total))
-cat(sprintf("Wet : Dry ratio : %.2f\n\n",
-            wet_total / max(dry_total, 1L)))
 
 # ── Monthly distribution table ────────────────────────────────────────────────
 cat("Monthly distribution:\n")
@@ -3998,22 +3847,18 @@ month_counts$month_name <- factor(month_counts$month_name,
 
 p_monthly <- ggplot2::ggplot(
   month_counts,
-  ggplot2::aes(x = month_name, y = count, fill = season)) +
-  ggplot2::geom_col(width = 0.7, colour = "white") +
+  ggplot2::aes(x = month_name, y = count)) +
+  ggplot2::geom_col(width = 0.7, fill = "#2196F3", colour = "white") +
   ggplot2::geom_text(
     ggplot2::aes(label = count),
     vjust = -0.4, size = 3.5, fontface = "bold") +
-  ggplot2::scale_fill_manual(
-    values = c("Wet" = "#2196F3", "Dry" = "#FF9800"),
-    name   = "Season"
-  ) +
   ggplot2::scale_y_continuous(
     expand = ggplot2::expansion(mult = c(0, 0.15))) +
   ggplot2::labs(
     title    = "RVF Occurrence Records by Calendar Month",
     subtitle = sprintf(
-      "All years pooled | n = %d records | Peak: %s | Wet total: %d | Dry total: %d",
-      nrow(sdm_points_df), peak_month, wet_total, dry_total),
+      "All years pooled | n = %d records | Peak month: %s",
+      nrow(sdm_points_df), peak_month),
     x        = "Month",
     y        = "Number of Occurrences"
   ) +
@@ -4022,7 +3867,7 @@ p_monthly <- ggplot2::ggplot(
     plot.title         = ggplot2::element_text(face = "bold", size = 14),
     plot.subtitle      = ggplot2::element_text(size = 10, colour = "grey40"),
     axis.text.x        = ggplot2::element_text(angle = 45, hjust = 1),
-    legend.position    = "top",
+    legend.position    = "none",
     panel.grid.major.x = ggplot2::element_blank()
   )
 
@@ -4041,9 +3886,6 @@ cat("===================================================\n")
 cat("SECTION 1.10 COMPLETE\n")
 cat("===================================================\n\n")
 cat("Proceed to section_1_11\n\n")
-
-
-
 
 
 ############################################
@@ -4317,8 +4159,6 @@ cat(sprintf("candidate_variables_clean: %d variables\n",
 cat("\nProceed to section_2_0_data_preparation.R\n\n")
 
 
-
-
 ############################################
 # SECTION 2.0 — DATA PREPARATION
 #
@@ -4533,9 +4373,6 @@ cat("X_matrix will be locked in section 2.1b.\n")
 cat("\nProceed to section_2_1_correlation_vif.R\n\n")
 
 
-
-
-
 ############################################
 # SECTION 2.1 — CORRELATION & VIF
 #
@@ -4605,8 +4442,8 @@ if (nrow(high_cor_pairs) > 0L) {
     if ((v1 %in% lc_cols) != (v2 %in% lc_cols))
       note <- "[cross-domain LC vs climate]"
     
-    root1 <- gsub("_lag[0-9]|_anomaly", "", v1)
-    root2 <- gsub("_lag[0-9]|_anomaly", "", v2)
+    root1 <- gsub("_lag[0-9]", "", v1)
+    root2 <- gsub("_lag[0-9]", "", v2)
     if (root1 == root2 && root1 != v1)
       note <- "[same variable family]"
     
@@ -4795,9 +4632,6 @@ cat(sprintf("  %s/zero_variance_report.csv\n", dir_diagnostics))
 cat("\nProceed to section_2_1b_feature_selection.R\n\n")
 
 
-
-
-
 ############################################
 # SECTION 2.1b — FEATURE SELECTION
 #
@@ -4898,8 +4732,6 @@ features_to_exclude <- c(
   #"precip_lag2",
   #"precip_lag1",
   "aspect_deg",     # VIF > 10
-  "ndvi_anomaly",
-  "precip_anomaly",
   #"mndwi_lag1",
   "mndwi_lag2",
   "mndwi_lag3",
@@ -4972,26 +4804,26 @@ all_labels <- c(
   
   # Engineered — precipitation
   
-  precip_lag1                   = "Precipitation 1-Month Lag",
-  precip_lag2                   = "Precipitation 2-Month Lag",
-  precip_lag3                   = "Precipitation 3-Month Lag",
+  precip_lag1                   = "Precipitation, 1-Month Lag",
+  precip_lag2                   = "Precipitation, 2-Month Lag",
+  precip_lag3                   = "Precipitation, 3-Month Lag",
   
   # Engineered — NDVI
-  ndvi_lag1                    = "NDVI 1-Month Lag",
-  ndvi_lag2                    = "NDVI 2-Month Lag",
-  ndvi_lag3                    = "NDVI 3-Month Lag",
+  ndvi_lag1                    = "NDVI, 1-Month Lag",
+  ndvi_lag2                    = "NDVI, 2-Month Lag",
+  ndvi_lag3                    = "NDVI, 3-Month Lag",
   
   # Engineered — tmin
-  tmin_c_lag1                    = "Min Temp 1-Month Lag",
-  tmin_c_lag2                    = "Min Temp 2-Month Lag",
-  tmin_c_lag3                    = "Min Temp 3-Month Lag",
+  tmin_c_lag1                    = "Mean minimum temperature, 1-Month Lag",
+  tmin_c_lag2                    = "Mean minimum temperature, 2-Month Lag",
+  tmin_c_lag3                    = "Mean minimum temperature, 3-Month Lag",
   
   
   # Engineered — MNDWI
   
-  mndwi_lag1                    = "MNDWI 1-Month Lag",
-  mndwi_lag2                    = "MNDWI 2-Month Lag",
-  mndwi_lag3                    = "MNDWI 3-Month Lag",
+  mndwi_lag1                    = "MNDWI, 1-Month Lag",
+  mndwi_lag2                    = "MNDWI, 2-Month Lag",
+  mndwi_lag3                    = "MNDWI, 3-Month Lag",
   
   # Engineered — LWI
   precip_mm_lwi                 = "Rainfall after DLNM",
@@ -5029,7 +4861,6 @@ if (length(missing_labels) > 0L) {
 
 feature_labels <- all_labels[predictor_cols]
 cat("All feature labels verified.\n\n")
-
 
 
 # ── Print final predictor set ─────────────────────────────────────────────────
@@ -5153,7 +4984,6 @@ cat(sprintf("Temporal train : %d  |  test : %d\n",
 cat("\nProceed to section_2_2_spatial_cv_setup.R\n\n")
 
 
-
 ############################################
 # SECTION 2.2 — SPATIAL CV SETUP
 #
@@ -5243,9 +5073,6 @@ cat("===================================================\n\n")
 cat("predictor_cols, feature_labels, X_matrix all locked.\n")
 cat("Ready for modelling sections.\n")
 cat("\nProceed to section_2_3a_rf_modeling.R\n\n")
-
-
-
 
 
 ############################################
@@ -5437,9 +5264,6 @@ cat("===================================================\n")
 cat("SECTION 2.3a COMPLETE — RANDOM FOREST\n")
 cat("===================================================\n\n")
 cat("Proceed to section_2_3b_xgboost.R\n\n")
-
-
-
 
 
 ############################################
@@ -5668,8 +5492,6 @@ cat("===================================================\n")
 cat("SECTION 2.3b COMPLETE — XGBOOST\n")
 cat("===================================================\n\n")
 cat("Proceed to section_2_3c_brt_modeling.R\n\n")
-
-
 
 
 ############################################
@@ -5907,9 +5729,6 @@ cat(sprintf("RF   available: %s\n", !is.null(final_rf)))
 cat(sprintf("XGB  available: %s\n", !is.null(final_xgb)))
 cat(sprintf("BRT  available: %s\n", !is.null(final_brt)))
 cat("\nProceed to section_2_4_ensemble.R\n\n")
-
-
-
 
 
 ############################################
@@ -6165,8 +5984,6 @@ cat("===================================================\n")
 cat("SECTION 2.4 COMPLETE\n")
 cat("Proceed to section_2_5_variable_importance.R\n")
 cat("===================================================\n\n")
-
-
 
 
 ############################################
@@ -6553,8 +6370,6 @@ cat("SECTION 2.5 COMPLETE\n")
 cat("===================================================\n\n")
 
 
-
-
 ############################################
 # SECTION 2.5b — SAVE SHAP OUTPUTS (ENSEMBLE)
 ############################################
@@ -6699,11 +6514,6 @@ cat("\n===================================================\n")
 cat("SECTION 2.5b COMPLETE\n")
 cat("Proceed to section_2_6_model_evaluation.R\n")
 cat("===================================================\n\n")
-
-
-
-
-
 
 
 ############################################
@@ -6962,13 +6772,6 @@ cat("SECTION 2.6 COMPLETE — MODEL EVALUATION\n")
 cat("===================================================\n\n")
 cat("Outputs in:", dir_val, "\n")
 cat("Proceed to section_2_7_temporal_transferability.R\n\n")
-
-
-
-
-
-
-
 
 
 ############################################
@@ -7347,8 +7150,6 @@ cat("===================================================\n")
 cat("SECTION 2.8 COMPLETE\n")
 cat("Proceed to section_2_9_shap.R\n")
 cat("===================================================\n\n")
-
-
 
 
 ############################################
@@ -7787,7 +7588,6 @@ cat("Proceed to section_2_10_national_mapping.R\n")
 cat("===================================================\n\n")
 
 
-
 #########
 #So you need both tmin_c and tmean_c in clim_means as ingredient rasters. 
 #Neither enters the model — they are only used to construct the LWI rasters. 
@@ -7806,9 +7606,6 @@ for (v in c("tmin_c", "tmean_c")) {
 }
 cat("\nclim_means keys now:\n")
 print(names(clim_means))
-
-
-
 
 
 ############################################
@@ -7834,7 +7631,7 @@ print(names(clim_means))
 #     also available.
 #
 # NOTE: lag rasters are drawn from clim_means, which must
-#   hold precip_mm, NDVI, MNDWI (from ANOMALY_VARS) AND
+#   hold precip_mm, NDVI, MNDWI (from CLIM_MEAN_VARS) AND
 #   tmin_c (supplied by the clim_means patch). Run that
 #   patch before this section.
 ############################################
@@ -7853,16 +7650,52 @@ if (length(missing_obj) > 0L)
   stop(paste("Section 2.10 — missing objects:", paste(missing_obj, collapse=", ")))
 
 # -- Shared water-body mask + uniform map fonts --------------------------------
-# Loaded once (cached in water_vect). .mask_water() sets water-body pixels to NA
-# so lakes are blanked on every map AND excluded from any district aggregation
-# (full masking). Reused identically across sections 2.10, 2.13, 2.14, KDE.
-WATER_SHP <- "C:/personal/personal/QGIS/shapefiles uganda waterbodies/Ug_Waterbodies/Ug_Waterbodies.shp"
-if (!exists("water_vect") || is.null(water_vect)) {
-  water_vect <- tryCatch(terra::vect(WATER_SHP), error = function(e) NULL)
-  if (is.null(water_vect))
+# .mask_water() sets water-body pixels to NA so lakes are blanked on every map
+# AND excluded from district aggregation. Only LARGE lakes are masked: small
+# crater lakes, rivers and swamps are KEPT, because the full shapefile blanked
+# them white and produced scattered holes in the SW corridor, Karamoja and
+# around Kampala. Applied here (section 2.10) so suitability maps benefit too,
+# and reused identically in sections 2.13, 2.14 and KDE.
+WATER_SHP    <- "C:/personal/personal/QGIS/shapefiles uganda waterbodies/Ug_Waterbodies/Ug_Waterbodies.shp"
+LAKE_MIN_KM2 <- 50   # keep Victoria, Kyoga, Albert, Edward, George, Bisina, ...
+
+# Robust loader: split multipart polygons, compute geodesic area, keep only
+# polygons >= LAKE_MIN_KM2. Warns LOUDLY and masks all water if area computation
+# fails, so a broken filter is visible rather than silently reverting.
+.load_water_mask <- function() {
+  wv <- tryCatch(terra::vect(WATER_SHP), error = function(e) NULL)
+  if (is.null(wv)) {
     cat("  [WARN] water shapefile not loaded — maps will NOT mask water\n")
-  else
-    cat(sprintf("  Water mask loaded: %d features\n", nrow(water_vect)))
+    return(NULL)
+  }
+  n_raw <- nrow(wv)
+  wv    <- tryCatch(terra::disagg(wv), error = function(e) wv)
+  a     <- tryCatch(terra::expanse(wv, unit = "km"), error = function(e) NULL)
+  # expanse() may return a numeric vector OR a data.frame; take the numeric
+  # area column regardless of its name (robust across terra versions).
+  areas_km2 <-
+    if (is.null(a)) rep(NA_real_, nrow(wv))
+  else if (is.data.frame(a)) {
+    num <- which(vapply(a, is.numeric, logical(1)))
+    if (length(num) == 0L) rep(NA_real_, nrow(wv))
+    else as.numeric(a[[num[length(num)]]])
+  } else as.numeric(a)
+  if (length(areas_km2) != nrow(wv) || all(is.na(areas_km2))) {
+    cat("  [WARN] water-area computation failed — masking ALL water (check CRS/terra)\n")
+    return(wv)
+  }
+  keep <- !is.na(areas_km2) & areas_km2 >= LAKE_MIN_KM2
+  cat(sprintf("  Water mask: %d raw -> %d parts -> %d lakes >= %g km2 kept\n",
+              n_raw, nrow(wv), sum(keep), LAKE_MIN_KM2))
+  if (sum(keep) == 0L) {
+    cat("  [WARN] no polygons passed the area filter — masking ALL water\n")
+    return(wv)
+  }
+  wv[keep, ]
+}
+
+if (!exists("water_vect") || is.null(water_vect)) {
+  water_vect <- .load_water_mask()
 }
 .mask_water <- function(r) {
   if (is.null(r) || is.null(water_vect)) return(r)
@@ -8314,9 +8147,6 @@ cat("Proceed to section_2_11_district_risk.R\n")
 cat("===================================================\n\n")
 
 
-
-
-
 ############################################
 # SECTION 2.11 — DISTRICT-LEVEL RISK
 # REQUIRES: monthly_maps, annual_maps,
@@ -8752,549 +8582,47 @@ cat(sprintf("──────────────────────�
 
 cat("===================================================\n")
 cat("SECTION 2.11 COMPLETE\n")
-cat("Proceed to section_2_12_seasonal_analysis.R\n")
-cat("===================================================\n\n")
-
-
-
-
-
-############################################
-# SECTION 2.12 — SEASONAL ANALYSIS
-# REQUIRES: monthly_maps, annual_maps,
-#   valid_months, WET_MONTHS, DRY_MONTHS,
-#   dir_maps, dir_figures, dir_tables, .log
-# OPTIONAL: dist_vect, uganda_districts
-#   (from 2.11 — enables district heatmaps)
-############################################
-
-cat("===================================================\n")
-cat("SECTION 2.12 — SEASONAL ANALYSIS\n")
-cat("===================================================\n\n")
-
-# ── Required objects ──────────────────────────────────────────────────────────
-required_objects <- c("monthly_maps","valid_months",
-                      "WET_MONTHS","DRY_MONTHS",
-                      "dir_maps","dir_figures","dir_tables",".log")
-missing_obj <- required_objects[!sapply(required_objects, exists)]
-if (length(missing_obj) > 0L)
-  stop(paste("Section 2.12 — missing:", paste(missing_obj, collapse=", ")))
-
-# Validate WET/DRY months
-WET_MONTHS <- as.integer(WET_MONTHS[WET_MONTHS >= 1L & WET_MONTHS <= 12L])
-DRY_MONTHS <- as.integer(DRY_MONTHS[DRY_MONTHS >= 1L & DRY_MONTHS <= 12L])
-if (length(WET_MONTHS) == 0L) stop("WET_MONTHS is empty or all invalid.")
-if (length(DRY_MONTHS) == 0L) stop("DRY_MONTHS is empty or all invalid.")
-
-# Downstream objects from 2.11 — optional
-has_dist_vect      <- exists("dist_vect")      && !is.null(dist_vect)
-has_ug_districts   <- exists("uganda_districts") && !is.null(uganda_districts)
-if (!has_dist_vect || !has_ug_districts)
-  cat("NOTE: dist_vect / uganda_districts not found — district heatmaps skipped.\n\n")
-
-# ── .draw_gradient_legend guard ───────────────────────────────────────────────
-# Defined in 2.11; redefine here if running standalone
-if (!exists(".draw_gradient_legend")) {
-  .draw_gradient_legend <- function(col_pal, zlim = c(0,1),
-                                    label = "Risk", n_ticks = 5) {
-    usr          <- par("usr")
-    legend_left  <- usr[2] + (usr[2]-usr[1]) * 0.02
-    legend_right <- legend_left + (usr[2]-usr[1]) * 0.04
-    legend_bot   <- usr[3]; legend_top <- usr[4]
-    n_col        <- length(col_pal)
-    y_seq        <- seq(legend_bot, legend_top, length.out = n_col + 1L)
-    for (i in seq_len(n_col))
-      rect(legend_left, y_seq[i], legend_right, y_seq[i+1L],
-           col = col_pal[i], border = NA, xpd = TRUE)
-    rect(legend_left, legend_bot, legend_right, legend_top,
-         border = "grey30", lwd = 0.7, xpd = TRUE)
-    tick_vals <- seq(zlim[1], zlim[2], length.out = n_ticks)
-    tick_y    <- seq(legend_bot, legend_top, length.out = n_ticks)
-    for (i in seq_len(n_ticks))
-      text(legend_right + (usr[2]-usr[1])*0.01, tick_y[i],
-           sprintf("%.2f", tick_vals[i]), adj = 0, cex = 0.65, xpd = TRUE)
-    text(legend_left + (legend_right-legend_left)/2,
-         legend_top + (usr[4]-usr[3])*0.03,
-         label, adj = 0.5, cex = 0.7, xpd = TRUE, font = 2)
-  }
-}
-
-# ── Output directories ────────────────────────────────────────────────────────
-seasonal_dir <- file.path(dir_maps, "seasonal")
-anom_dir     <- file.path(seasonal_dir, "monthly_anomaly_maps")
-anom_hm_dir  <- file.path(dir_figures, "anomaly_heatmaps")
-for (d in c(seasonal_dir, anom_dir, anom_hm_dir))
-  if (!dir.exists(d)) dir.create(d, recursive = TRUE)
-
-# ── Colour palettes ───────────────────────────────────────────────────────────
-anom_pal  <- colorRampPalette(c(
-  "#2166AC","#4393C3","#92C5DE","#D1E5F0","#FFFFFF",
-  "#FDDBC7","#F4A582","#D6604D","#B2182B"))(100)
-ratio_pal <- colorRampPalette(c(
-  "#FFFFCC","#C7E9B4","#7FCDBB","#41B6C4",
-  "#1D91C0","#225EA8","#0C2C84"))(100)
-peak_pal  <- colorRampPalette(c(
-  "#313695","#74ADD1","#FEE090","#F46D43","#A50026"))(12)
-model_plot_cols <- c(
-  RF="#2171B5", XGBoost="#238B45", BRT="#D94801",
-  Ensemble_weighted="#756BB1", Ensemble="#9E7BBB")
-
-# ── Primary model ─────────────────────────────────────────────────────────────
-primary_model <- if ("Ensemble_weighted" %in% names(monthly_maps))
-  "Ensemble_weighted" else if ("Ensemble" %in% names(monthly_maps))
-    "Ensemble" else names(monthly_maps)[1L]
-cat(sprintf("Primary model  : %s\n", primary_model))
-
-primary_valid <- which(!sapply(monthly_maps[[primary_model]], is.null))
-cat(sprintf("Valid months   : %s\n\n",
-            paste(month.name[primary_valid], collapse=", ")))
-
-if (length(primary_valid) == 0L)
-  stop("No valid monthly maps found for primary model. Run section 2.10 first.")
-
-available_model_labels <- names(monthly_maps)[
-  !sapply(monthly_maps, function(ml) all(sapply(ml, is.null)))]
-
-# ══════════════════════════════════════════════════════════════════════════════
-# 2.12.1  MONTHLY PIXEL STATISTICS PER MODEL
-# ══════════════════════════════════════════════════════════════════════════════
-cat("Extracting monthly pixel statistics...\n")
-seasonal_stats <- list()
-
-for (ml in available_model_labels) {
-  df <- data.frame(
-    month_num  = valid_months,
-    month_name = month.name[valid_months],
-    model      = ml,
-    mean_suit  = NA_real_,
-    median_suit = NA_real_,
-    p25 = NA_real_, p75 = NA_real_,
-    stringsAsFactors = FALSE)
-  for (i in seq_along(valid_months)) {
-    m <- valid_months[i]
-    r <- monthly_maps[[ml]][[m]]
-    if (is.null(r)) next
-    vals <- na.omit(terra::values(r, mat = FALSE))
-    if (length(vals) == 0L) next
-    df$mean_suit[i]    <- mean(vals)
-    df$median_suit[i]  <- median(vals)
-    df$p25[i]          <- quantile(vals, 0.25)
-    df$p75[i]          <- quantile(vals, 0.75)
-  }
-  seasonal_stats[[ml]] <- df
-}
-
-seasonal_df <- do.call(rbind, seasonal_stats)
-rownames(seasonal_df) <- NULL
-
-# Compute anomaly without dplyr pipe — base R group operation
-seasonal_df$annual_mean <- ave(seasonal_df$mean_suit,
-                               seasonal_df$model,
-                               FUN = function(x) mean(x, na.rm = TRUE))
-seasonal_df$anomaly     <- seasonal_df$mean_suit - seasonal_df$annual_mean
-
-write.csv(seasonal_df,
-          file.path(dir_tables, "national_seasonal_data.csv"),
-          row.names = FALSE)
-cat("National seasonal data saved.\n\n")
-
-# ══════════════════════════════════════════════════════════════════════════════
-# 2.12.2  TWO-PANEL NATIONAL SEASONAL PROFILE
-# ══════════════════════════════════════════════════════════════════════════════
-cat("Building two-panel seasonal profile...\n")
-tryCatch({
-  x_labels  <- substr(month.name, 1, 3)
-  wet_rects <- data.frame(
-    xmin = WET_MONTHS - 0.5, xmax = WET_MONTHS + 0.5,
-    ymin = -Inf,             ymax = Inf)
-  
-  ens_data <- seasonal_df[seasonal_df$model == primary_model, ]
-  ens_full <- merge(data.frame(month_num = 1:12),
-                    ens_data[, c("month_num","mean_suit","p25","p75","anomaly")],
-                    by = "month_num", all.x = TRUE)
-  
-  # Panel A — absolute suitability
-  p_abs <- ggplot2::ggplot() +
-    ggplot2::geom_rect(data = wet_rects,
-                       ggplot2::aes(xmin=xmin, xmax=xmax,
-                                    ymin=ymin, ymax=ymax),
-                       fill = "#E8F4FD", alpha = 0.6,
-                       inherit.aes = FALSE) +
-    ggplot2::geom_ribbon(data = ens_full,
-                         ggplot2::aes(x=month_num, ymin=p25, ymax=p75),
-                         fill = "#756BB1", alpha = 0.2) +
-    {lapply(available_model_labels, function(ml) {
-      d <- seasonal_df[seasonal_df$model == ml &
-                         !is.na(seasonal_df$mean_suit), ]
-      list(
-        ggplot2::geom_line(data = d,
-                           ggplot2::aes(x=month_num, y=mean_suit,
-                                        colour=model, group=model),
-                           linewidth = 1.1),
-        ggplot2::geom_point(data = d,
-                            ggplot2::aes(x=month_num, y=mean_suit,
-                                         colour=model),
-                            size = 2.2))
-    })} +
-    ggplot2::scale_colour_manual(
-      values = model_plot_cols[names(model_plot_cols) %in%
-                                 available_model_labels],
-      name = "Model") +
-    ggplot2::scale_x_continuous(breaks = 1:12, labels = x_labels) +
-    ggplot2::labs(
-      title    = "National Seasonal Risk Profile — Absolute Suitability",
-      subtitle = "Shaded band = ensemble IQR | Blue = wet season",
-      x = "Month", y = "Mean Suitability (0–1)") +
-    ggplot2::theme_minimal(base_size = 11) +
-    ggplot2::theme(legend.position  = "bottom",
-                   panel.grid.minor = ggplot2::element_blank(),
-                   plot.title       = ggplot2::element_text(face = "bold"))
-  
-  # Panel B — anomaly
-  p_anom <- ggplot2::ggplot() +
-    ggplot2::geom_rect(data = wet_rects,
-                       ggplot2::aes(xmin=xmin, xmax=xmax,
-                                    ymin=ymin, ymax=ymax),
-                       fill = "#E8F4FD", alpha = 0.6,
-                       inherit.aes = FALSE) +
-    ggplot2::geom_hline(yintercept = 0, colour = "grey40",
-                        linetype = "dashed", linewidth = 0.8) +
-    {lapply(available_model_labels, function(ml) {
-      d <- seasonal_df[seasonal_df$model == ml &
-                         !is.na(seasonal_df$anomaly), ]
-      list(
-        ggplot2::geom_line(data = d,
-                           ggplot2::aes(x=month_num, y=anomaly,
-                                        colour=model, group=model),
-                           linewidth = 1.1),
-        ggplot2::geom_point(data = d,
-                            ggplot2::aes(x=month_num, y=anomaly,
-                                         colour=model),
-                            size = 2.2))
-    })} +
-    ggplot2::scale_colour_manual(
-      values = model_plot_cols[names(model_plot_cols) %in%
-                                 available_model_labels],
-      name = "Model") +
-    ggplot2::scale_x_continuous(breaks = 1:12, labels = x_labels) +
-    ggplot2::labs(
-      title    = "National Seasonal Risk Profile — Anomaly",
-      subtitle = "Positive = riskier than annual average | Blue = wet season",
-      x = "Month", y = "Suitability Anomaly") +
-    ggplot2::theme_minimal(base_size = 11) +
-    ggplot2::theme(legend.position  = "bottom",
-                   panel.grid.minor = ggplot2::element_blank(),
-                   plot.title       = ggplot2::element_text(face = "bold"))
-  
-  combined_plot <- gridExtra::arrangeGrob(p_abs, p_anom, nrow = 2)
-  ggplot2::ggsave(
-    file.path(dir_figures, "national_seasonal_profile.png"),
-    combined_plot, width = 12, height = 12, dpi = 300, bg = "white")
-  cat("Two-panel seasonal profile saved.\n\n")
-}, error = function(e)
-  cat(sprintf("Seasonal profile failed: %s\n\n", e$message)))
-
-# ══════════════════════════════════════════════════════════════════════════════
-# 2.12.3  PIXEL-WISE ANNUAL MEAN
-# ══════════════════════════════════════════════════════════════════════════════
-annual_mean_r <- NULL
-tryCatch({
-  annual_mean_r        <- mean(terra::rast(
-    monthly_maps[[primary_model]][primary_valid]), na.rm = TRUE)
-  names(annual_mean_r) <- "annual_mean_suitability"
-  cat(sprintf("Annual mean raster computed from %d months.\n",
-              length(primary_valid)))
-}, error = function(e)
-  cat(sprintf("Annual mean raster failed: %s\n", e$message)))
-
-# ══════════════════════════════════════════════════════════════════════════════
-# 2.12.4  MONTHLY ANOMALY MAPS
-# ══════════════════════════════════════════════════════════════════════════════
-anomaly_maps_list <- vector("list", 12L)
-
-if (!is.null(annual_mean_r)) {
-  cat("Saving monthly anomaly maps...\n")
-  n_anom_saved <- 0L
-  for (m in primary_valid) {
-    mname <- month.name[m]
-    r_m   <- monthly_maps[[primary_model]][[m]]
-    if (is.null(r_m)) next
-    tryCatch({
-      nat_mean_m <- mean(terra::values(r_m, mat=FALSE), na.rm=TRUE)  # single scalar
-      anom_r     <- r_m - nat_mean_m                                  # national monthly mean
-      names(anom_r) <- sprintf("anomaly_%s", mname)
-      anomaly_maps_list[[m]] <- anom_r
-      
-      anom_vals <- na.omit(terra::values(anom_r, mat = FALSE))
-      max_abs   <- max(abs(anom_vals), na.rm = TRUE)
-      if (max_abs == 0) max_abs <- 0.01
-      
-      png(file.path(anom_dir,
-                    sprintf("anomaly_%02d_%s.png", m, mname)),
-          width = 10, height = 8, units = "in", res = 300)
-      terra::plot(anom_r, col = anom_pal,
-                  range = c(-max_abs, max_abs),
-                  main  = sprintf(
-                    "Suitability Anomaly — %s\n(positive = riskier than annual average)",
-                    mname),
-                  xlab = "Longitude", ylab = "Latitude",
-                  legend = "bottomright", mar = c(3.1,3.1,2.5,1.5))
-      dev.off()
-      n_anom_saved <- n_anom_saved + 1L
-    }, error = function(e) {
-      if (dev.cur() > 1L) dev.off()
-      cat(sprintf("  Anomaly %s failed: %s\n", mname, e$message))
-    })
-  }
-  cat(sprintf("Anomaly maps saved: %d / %d months\n\n",
-              n_anom_saved, length(primary_valid)))
-}
-
-# ══════════════════════════════════════════════════════════════════════════════
-# 2.12.5  WET / DRY SEASON MAPS
-# ══════════════════════════════════════════════════════════════════════════════
-wet_valid <- intersect(WET_MONTHS, primary_valid)
-dry_valid <- intersect(DRY_MONTHS, primary_valid)
-wet_mean  <- dry_mean <- NULL
-seas_pal  <- colorRampPalette(c("#00FF00","#FFFF00","#FF0000","#8B0000"))(100)
-
-for (seas_info in list(
-  list(months = wet_valid, label = "Wet Season",
-       name = "wet_season_mean",  fname = "wet_season_mean.png"),
-  list(months = dry_valid, label = "Dry Season",
-       name = "dry_season_mean",  fname = "dry_season_mean.png"))) {
-  
-  if (length(seas_info$months) == 0L) {
-    cat(sprintf("%s: no valid months — skipped\n", seas_info$label)); next
-  }
-  tryCatch({
-    r_seas        <- mean(terra::rast(
-      monthly_maps[[primary_model]][seas_info$months]), na.rm = TRUE)
-    names(r_seas) <- seas_info$name
-    if (seas_info$label == "Wet Season") wet_mean <- r_seas
-    else                                  dry_mean <- r_seas
-    
-    png(file.path(seasonal_dir, seas_info$fname),
-        width = 10, height = 8, units = "in", res = 300)
-    terra::plot(r_seas, col = seas_pal, range = c(0,1),
-                main = sprintf("%s Mean Suitability\n(%s)",
-                               seas_info$label,
-                               paste(month.name[seas_info$months],
-                                     collapse=", ")),
-                axes = FALSE, box = FALSE)
-    dev.off()
-    cat(sprintf("%s map saved (%d months).\n",
-                seas_info$label, length(seas_info$months)))
-  }, error = function(e) {
-    if (dev.cur() > 1L) dev.off()
-    cat(sprintf("%s map failed: %s\n", seas_info$label, e$message))
-  })
-}
-
-# ══════════════════════════════════════════════════════════════════════════════
-# 2.12.6  SEASONAL RISK RATIO MAP
-# ══════════════════════════════════════════════════════════════════════════════
-if (!is.null(wet_mean) && !is.null(dry_mean)) {
-  tryCatch({
-    dry_safe  <- terra::ifel(dry_mean <= 0, NA, dry_mean)
-    ratio_r   <- wet_mean / dry_safe
-    ratio_r   <- terra::ifel(ratio_r > 5, 5, ratio_r)
-    names(ratio_r) <- "seasonal_risk_ratio"
-    
-    ratio_vals <- na.omit(terra::values(ratio_r, mat = FALSE))
-    ratio_stats <- data.frame(
-      wet_months_used = paste(month.name[wet_valid],  collapse=", "),
-      dry_months_used = paste(month.name[dry_valid],  collapse=", "),
-      ratio_min       = round(min(ratio_vals),    3),
-      ratio_median    = round(median(ratio_vals), 3),
-      ratio_mean      = round(mean(ratio_vals),   3),
-      ratio_max       = round(max(ratio_vals),    3),
-      pct_ratio_gt2   = round(mean(ratio_vals > 2, na.rm=TRUE)*100, 2),
-      pct_ratio_gt3   = round(mean(ratio_vals > 3, na.rm=TRUE)*100, 2))
-    write.csv(ratio_stats,
-              file.path(dir_tables, "seasonal_ratio_statistics.csv"),
-              row.names = FALSE)
-    
-    png(file.path(seasonal_dir, "seasonal_risk_ratio.png"),
-        width = 10, height = 8, units = "in", res = 300)
-    terra::plot(ratio_r, col = ratio_pal,
-                main = sprintf("Seasonal Risk Ratio (Wet/Dry)\n%s",
-                               primary_model),
-                xlab = "Longitude", ylab = "Latitude",
-                legend = "bottomright", mar = c(3.1,3.1,2.5,1.5))
-    dev.off()
-    cat(sprintf("Ratio map saved | median = %.2f\n",
-                ratio_stats$ratio_median))
-  }, error = function(e) {
-    if (dev.cur() > 1L) dev.off()
-    cat(sprintf("Ratio map failed: %s\n", e$message))
-  })
-}
-
-# ══════════════════════════════════════════════════════════════════════════════
-# 2.12.7  PEAK RISK TIMING MAP
-# ══════════════════════════════════════════════════════════════════════════════
-if (length(primary_valid) > 0L) {
-  tryCatch({
-    peak_stack   <- terra::rast(monthly_maps[[primary_model]][primary_valid])
-    peak_idx     <- terra::which.max(peak_stack)
-    peak_month_r <- terra::classify(
-      peak_idx,
-      cbind(seq_along(primary_valid), primary_valid))
-    names(peak_month_r) <- "peak_risk_month"
-    
-    png(file.path(seasonal_dir, "peak_risk_timing.png"),
-        width = 10, height = 8, units = "in", res = 300)
-    terra::plot(peak_month_r, col = peak_pal,
-                main = "Month of Peak RVF Suitability",
-                axes = FALSE, box = FALSE)
-    dev.off()
-    cat("Peak timing map saved.\n")
-  }, error = function(e) {
-    if (dev.cur() > 1L) dev.off()
-    cat(sprintf("Peak timing failed: %s\n", e$message))
-  })
-}
-
-# ══════════════════════════════════════════════════════════════════════════════
-# 2.12.8  DISTRICT ANOMALY EXTRACTION AND HEATMAPS
-# ══════════════════════════════════════════════════════════════════════════════
-anomaly_valid <- which(!sapply(anomaly_maps_list, is.null))
-
-if (length(anomaly_valid) > 0L && has_dist_vect && has_ug_districts) {
-  cat("\nExtracting district-level anomaly statistics...\n")
-  anom_rec_list <- list()
-  
-  for (m in anomaly_valid) {
-    anom_r <- anomaly_maps_list[[m]]
-    if (is.null(anom_r)) next
-    tryCatch({
-      if (!terra::same.crs(anom_r, dist_vect))
-        anom_r <- terra::project(anom_r, terra::crs(dist_vect))
-      zs_anom  <- terra::zonal(anom_r, dist_vect, fun="mean", na.rm=TRUE)
-      df <- data.frame(
-        district     = uganda_districts$district_clean,
-        subregion    = uganda_districts$subregion,
-        region       = uganda_districts$region,
-        month_num    = m,
-        month_name   = month.name[m],
-        mean_anomaly = round(zs_anom[[ncol(zs_anom)]], 4),
-        stringsAsFactors = FALSE)
-      anom_rec_list[[length(anom_rec_list)+1L]] <- df
-    }, error = function(e)
-      cat(sprintf("  Anomaly zonal %s failed: %s\n", month.name[m], e$message)))
-  }
-  
-  if (length(anom_rec_list) > 0L) {
-    dist_anomaly <- do.call(rbind, anom_rec_list)
-    rownames(dist_anomaly) <- NULL
-    write.csv(dist_anomaly,
-              file.path(dir_tables, "district_anomaly_monthly.csv"),
-              row.names = FALSE)
-    cat(sprintf("district_anomaly_monthly.csv: %d records\n\n",
-                nrow(dist_anomaly)))
-    assign("dist_anomaly", dist_anomaly, envir = .GlobalEnv)
-    
-    # Subregional anomaly heatmaps
-    cat("Creating subregional anomaly heatmaps...\n")
-    anom_hm_pal  <- colorRampPalette(c(
-      "#2166AC","#92C5DE","#FFFFFF","#F4A582","#B2182B"))(100)
-    n_anom_hm    <- 0L
-    
-    for (sub in sort(unique(dist_anomaly$subregion))) {
-      sub_data     <- dist_anomaly[dist_anomaly$subregion == sub, ]
-      valid_data   <- sub_data[!is.na(sub_data$mean_anomaly), ]
-      districts_in <- sort(unique(sub_data$district))
-      png_path     <- file.path(anom_hm_dir,
-                                sprintf("anomaly_heatmap_%s.png",
-                                        gsub(" ","_", sub)))
-      tryCatch({
-        hm_mat <- matrix(NA_real_,
-                         nrow = length(districts_in), ncol = 12L,
-                         dimnames = list(districts_in, month.abb))
-        for (i in seq_len(nrow(valid_data))) {
-          d <- valid_data$district[i]; m_i <- valid_data$month_num[i]
-          v <- valid_data$mean_anomaly[i]
-          if (!is.na(d) && !is.na(m_i) && !is.na(v) &&
-              m_i >= 1L && m_i <= 12L && d %in% districts_in)
-            hm_mat[d, month.abb[m_i]] <- v
-        }
-        if (sum(!is.na(hm_mat)) == 0L) next
-        max_abs <- max(abs(hm_mat), na.rm = TRUE)
-        if (max_abs == 0) max_abs <- 0.01
-        fig_h   <- max(4, length(districts_in) * 0.45)
-        
-        png(png_path, width = 14, height = fig_h, units = "in", res = 300)
-        par(mar = c(5, 12, 4, 2))
-        fields::image.plot(
-          x           = 1:12,
-          y           = seq_along(districts_in),
-          z           = t(hm_mat),
-          col         = anom_hm_pal,
-          zlim        = c(-max_abs, max_abs),
-          xlab        = "Month",
-          ylab        = "",
-          main        = sprintf("%s — Monthly Suitability Anomaly", sub),
-          axes        = FALSE,
-          legend.lab  = "Anomaly",
-          legend.cex  = 0.85,
-          legend.width = 1.2,
-          axis.args   = list(cex.axis = 0.8))
-        axis(1, at = 1:12, labels = month.abb, cex.axis = 0.9)
-        axis(2, at = seq_along(districts_in), labels = districts_in,
-             las = 2, cex.axis = 0.85)
-        box()
-        dev.off()
-        n_anom_hm <- n_anom_hm + 1L
-      }, error = function(e) {
-        if (dev.cur() > 1L) dev.off()
-        cat(sprintf("  %s anomaly heatmap failed: %s\n", sub, e$message))
-      })
-    }
-    cat(sprintf("Anomaly heatmaps saved: %d subregions\n", n_anom_hm))
-  }
-} else {
-  cat("District anomaly heatmaps skipped")
-  if (length(anomaly_valid) == 0L) cat(" — no anomaly maps computed")
-  else cat(" — dist_vect / uganda_districts not available")
-  cat("\n")
-}
-
-# ── Runtime summary ───────────────────────────────────────────────────────────
-cat(sprintf("\n── Section 2.12 output summary ─────────────────────────\n"))
-cat(sprintf("  seasonal/monthly_anomaly_maps/ : %d anomaly maps\n",
-            sum(!sapply(anomaly_maps_list, is.null))))
-cat(sprintf("  seasonal/wet_season_mean.png   : %s\n",
-            if (!is.null(wet_mean)) "saved" else "skipped"))
-cat(sprintf("  seasonal/dry_season_mean.png   : %s\n",
-            if (!is.null(dry_mean)) "saved" else "skipped"))
-cat(sprintf("  seasonal/seasonal_risk_ratio.png\n"))
-cat(sprintf("  seasonal/peak_risk_timing.png\n"))
-cat(sprintf("  figures/national_seasonal_profile.png\n"))
-cat(sprintf("  anomaly_heatmaps/ : subregional heatmaps\n"))
-cat(sprintf("  tables/national_seasonal_data.csv\n"))
-cat(sprintf("────────────────────────────────────────────────────────\n\n"))
-
-.log("Section 2.12 complete — seasonal analysis")
-
-cat("===================================================\n")
-cat("SECTION 2.12 COMPLETE\n")
 cat("Proceed to section_2_13_livestock_overlay.R\n")
 cat("===================================================\n\n")
 
 
-
-
-
-
-
 ############################################
 # SECTION 2.13 — LIVESTOCK AMPLIFICATION &
-#                 HUMAN EXPOSURE OVERLAY  (v12)
+#                 HUMAN EXPOSURE OVERLAY  (v16)
 #
 # INDICES (standardised naming — LAPI throughout):
 #   LAPIᵢ = Sᵢ × log(Rᵢ + 1)_norm          (Livestock Amplification Potential Index)
 #   HEPIᵢ = LAPIᵢ × log(Pop_ruralᵢ + 1)_norm (Human Exposure Potential Index)
+#
+# v16 CHANGES (over v15), both panels:
+#   - Priority note LIFTED ABOVE the panel (top-right), into the plot margin, so
+#     it sits in clean whitespace and can no longer overlap the district labels
+#     (which live inside the panel). Achieved via ann_y = y_max * 1.14 with
+#     coord_cartesian(clip = "off") already on, plus a larger TOP plot margin
+#     (60) for headroom. District labels unchanged (repel, LBL_DISTRICT size).
+#
+# v15 CHANGES (over v14), both panels:
+#   - Priority note moved to the TOP-RIGHT corner (fixed annotate, right/top
+#     justified, lifted just above the top row of labels).
+#   - District names render at the fixed LBL_DISTRICT size again: the size /
+#     colour / fontface aesthetics + scale_*_identity() were dropped from the
+#     district repel layer (note is a separate annotation, so not needed).
+#
+# v14 CHANGES (over v13), both panels:
+#   - Priority note relocated to the EMPTY lower-right tip of the shaded priority
+#     wedge (high density / moderate suitability), where essentially no priority
+#     districts fall, so it no longer overlaps the district labels. It is drawn
+#     as a fixed annotate() (right-aligned, sitting just above the contour tip)
+#     and REMOVED from the district repel set. District labels keep ggrepel.
+#     Anchor multipliers (ann_x_* , ann_y_*) are easy to nudge if needed.
+#
+# v13 CHANGES (over v12), both panels:
+#   - The priority note is placed INSIDE the plot, in the high-priority zone,
+#     as an extra row of the SAME geom_text_repel layer as the district names.
+#     ggrepel only repels labels within one layer, so this lets the note and the
+#     district labels push each other apart (no overlap). Colour / size / face
+#     are mapped per-row via scale_*_identity (districts grey/plain, note
+#     purple/bold). The subtitle priority text is removed (now redundant).
 #
 # v12 CHANGES (over v11) — priority-plot presentation, both panels:
 #   a. Priority note moved OUT of the panel into the coloured subtitle (was an
@@ -9349,7 +8677,7 @@ ggrepel_halos <- has_ggrepel &&
 # 1.  REQUIRED OBJECT CHECKS
 # ══════════════════════════════════════════════════════════════════════════════
 required_objects <- c("annual_maps","monthly_maps","ruminant_density",
-                      "topography","WET_MONTHS","DRY_MONTHS",
+                      "topography",
                       "GLOBAL_SEED","dir_maps","dir_figures",
                       "dir_tables",".log")
 missing_obj <- required_objects[!sapply(required_objects, exists)]
@@ -9390,13 +8718,10 @@ for (d in c(livestock_dir_out, human_dir_out, vuln_hm_dir, spillover_hm_dir))
 # 2b. WATER-BODY MASK + UNIFORM MAP FONTS
 # ══════════════════════════════════════════════════════════════════════════════
 WATER_SHP <- "C:/personal/personal/QGIS/shapefiles uganda waterbodies/Ug_Waterbodies/Ug_Waterbodies.shp"
-if (!exists("water_vect") || is.null(water_vect)) {
-  water_vect <- tryCatch(terra::vect(WATER_SHP), error = function(e) NULL)
-  if (is.null(water_vect))
-    cat("  [WARN] water shapefile not loaded — maps will NOT mask water\n")
-  else
-    cat(sprintf("  Water mask loaded: %d features\n", nrow(water_vect)))
-}
+
+# Reload the water mask deterministically via the shared robust loader
+# defined in section 2.10 (same LAKE_MIN_KM2 major-lake filter).
+water_vect <- .load_water_mask()
 
 .mask_water <- function(r) {
   if (is.null(r) || is.null(water_vect)) return(r)
@@ -9929,6 +9254,17 @@ lapi_annual <- if (lapi_max > 0) lapi_raw / lapi_max else lapi_raw
 names(lapi_annual) <- "livestock_amplification_potential_index"
 cat(sprintf("  LAPI raw max (pre-norm)  : %.5f\n", lapi_max))
 
+
+#diagnostics
+cat("\n--- NA diagnostic (interior white-patch check) ---\n")
+cat(sprintf("  ruminant_density NA : %d\n", sum(is.na(terra::values(ruminant_density)))))
+cat(sprintf("  annual_mean NA      : %d\n", sum(is.na(terra::values(annual_mean)))))
+cat(sprintf("  rd_aligned NA       : %d\n", sum(is.na(terra::values(rd_aligned)))))
+cat(sprintf("  rd_log_norm NA      : %d\n", sum(is.na(terra::values(rd_log_norm)))))
+cat(sprintf("  suit_norm NA        : %d\n", sum(is.na(terra::values(suit_norm)))))
+cat(sprintf("  lapi_annual NA      : %d\n\n", sum(is.na(terra::values(lapi_annual)))))
+
+
 lapi_v <- terra::values(lapi_annual, mat=FALSE)
 cat(sprintf("  LAPI norm range : %.5f – %.5f\n",
             min(lapi_v, na.rm=TRUE), max(lapi_v, na.rm=TRUE)))
@@ -10123,8 +9459,24 @@ if (has_dist_vect && has_ug_districts) {
     label_lapi$lbl_x <- label_lapi$mean_ls
     label_lapi$lbl_y <- label_lapi$mean_suit
     
+    # District names only in the repel set (priority note is a fixed annotation
+    # placed in the empty lower-right of the priority wedge — see below).
+    lab_lapi_repel <- data.frame(
+      lbl_x    = label_lapi$lbl_x,
+      lbl_y    = label_lapi$lbl_y,
+      lbl_text = label_lapi$district,
+      lbl_col  = "grey10",
+      lbl_size = LBL_DISTRICT,
+      lbl_face = "plain",
+      stringsAsFactors = FALSE)
+    
     x_max <- max(quad_lapi_plot$mean_ls,   na.rm=TRUE) * 1.10
     y_max <- max(quad_lapi_plot$mean_suit, na.rm=TRUE) * 1.06
+    
+    # Priority-note anchor: top-right, LIFTED ABOVE the panel into the margin
+    # (clip='off') so it sits in clean whitespace and never overlaps labels.
+    ann_x_lapi <- x_max * 0.99
+    ann_y_lapi <- y_max * 1.14
     
     iso_line   <- .iso_line_df(k_lapi,   x_max, y_max)
     iso_ribbon <- .iso_ribbon_df(k_lapi, x_max, y_max)
@@ -10146,13 +9498,16 @@ if (has_dist_vect && has_ug_districts) {
         colour = "black", alpha = 0.95) +
       ggplot2::scale_fill_gradientn(
         colours = index_pal, name = "District\nLAPI") +
+      ggplot2::annotate(
+        "text", x = ann_x_lapi, y = ann_y_lapi, hjust = 1, vjust = 1,
+        label = sprintf("PRIORITY DISTRICTS", k_lapi),
+        size = LBL_QUADRANT + 1, colour = "#7A0177", fontface = "bold",
+        lineheight = 0.9) +
       ggplot2::expand_limits(x = x_max, y = y_max) +
       ggplot2::coord_cartesian(clip = "off") +
       ggplot2::labs(
         title = " ",
-        subtitle = sprintf(
-          "Priority districts: top 20%% by district LAPI (iso-index contour, LAPI \u2265 %.3f)",
-          k_lapi),
+        subtitle = " ",
         x = "Mean log-norm ruminant density  [mean log(R+1)_norm]",
         y = "Mean suitability  [mean S_norm]",
         caption = " ") +
@@ -10169,13 +9524,13 @@ if (has_dist_vect && has_ug_districts) {
         axis.text         = ggplot2::element_text(size = AXIS_TEXT_SZ),
         panel.grid.minor  = ggplot2::element_blank(),
         plot.caption      = ggplot2::element_text(size = CAPTION_SZ, colour="grey50"),
-        plot.margin       = ggplot2::margin(15, 25, 15, 15))
+        plot.margin       = ggplot2::margin(60, 25, 15, 15))
     
-    if (nrow(label_lapi) > 0L) {
+    if (nrow(lab_lapi_repel) > 0L) {
       if (has_ggrepel) {
         repel_args <- list(
-          data          = label_lapi,
-          mapping       = ggplot2::aes(x=lbl_x, y=lbl_y, label=district),
+          data          = lab_lapi_repel,
+          mapping       = ggplot2::aes(x=lbl_x, y=lbl_y, label=lbl_text),
           inherit.aes   = FALSE, size = LBL_DISTRICT, colour = "grey10",
           max.overlaps  = Inf, box.padding = REPEL_BOX_PAD,
           point.padding = REPEL_PT_PAD, segment.size = 0.3,
@@ -10187,8 +9542,8 @@ if (has_dist_vect && has_ug_districts) {
       } else {
         p_quad_lapi <- p_quad_lapi +
           ggplot2::geom_text(
-            data = label_lapi,
-            mapping = ggplot2::aes(x=lbl_x, y=lbl_y, label=district),
+            data = lab_lapi_repel,
+            mapping = ggplot2::aes(x=lbl_x, y=lbl_y, label=lbl_text),
             inherit.aes=FALSE, size=LBL_DISTRICT, colour="grey10", hjust=-0.08)
       }
     }
@@ -10581,8 +9936,24 @@ if (p_contact_ok) {
       label_hepi$lbl_x <- label_hepi$mean_lapi
       label_hepi$lbl_y <- label_hepi$mean_p_contact
       
+      # District names only in the repel set (priority note is a fixed
+      # annotation in the empty lower-right of the priority wedge — see below).
+      lab_hepi_repel <- data.frame(
+        lbl_x    = label_hepi$lbl_x,
+        lbl_y    = label_hepi$lbl_y,
+        lbl_text = label_hepi$district,
+        lbl_col  = "grey10",
+        lbl_size = LBL_DISTRICT,
+        lbl_face = "plain",
+        stringsAsFactors = FALSE)
+      
       x_max2 <- max(quad_hepi_plot$mean_lapi,      na.rm=TRUE) * 1.12
       y_max2 <- max(quad_hepi_plot$mean_p_contact, na.rm=TRUE) * 1.04
+      
+      # Priority-note anchor: top-right, LIFTED ABOVE the panel into the margin
+      # (clip='off') so it sits in clean whitespace and never overlaps labels.
+      ann_x_hepi <- x_max2 * 0.99
+      ann_y_hepi <- y_max2 * 1.14
       
       iso_line2   <- .iso_line_df(k_hepi,   x_max2, y_max2)
       iso_ribbon2 <- .iso_ribbon_df(k_hepi, x_max2, y_max2)
@@ -10604,13 +9975,16 @@ if (p_contact_ok) {
           colour = "black", alpha = 0.95) +
         ggplot2::scale_fill_gradientn(
           colours = index_pal, name = "District\nHEPI") +
+        ggplot2::annotate(
+          "text", x = ann_x_hepi, y = ann_y_hepi, hjust = 1, vjust = 1,
+          label = sprintf("PRIORITY DISTRICTS", k_hepi),
+          size = LBL_QUADRANT + 1, colour = "#7A0177", fontface = "bold",
+          lineheight = 0.9) +
         ggplot2::expand_limits(x = x_max2, y = y_max2) +
         ggplot2::coord_cartesian(clip = "off") +
         ggplot2::labs(
           title = " ",
-          subtitle = sprintf(
-            "Priority districts: top 20%% by district HEPI (iso-index contour, HEPI \u2265 %.4f)",
-            k_hepi),
+          subtitle = " ",
           x = "District LAPI  [mean S_norm × mean log(R+1)_norm]",
           y = "Mean rural contact population  [mean log(Pop+1)_norm, 95pct]",
           caption = " ") +
@@ -10627,13 +10001,13 @@ if (p_contact_ok) {
           axis.text         = ggplot2::element_text(size = AXIS_TEXT_SZ),
           panel.grid.minor  = ggplot2::element_blank(),
           plot.caption      = ggplot2::element_text(size = CAPTION_SZ, colour="grey50"),
-          plot.margin       = ggplot2::margin(15, 25, 15, 15))
+          plot.margin       = ggplot2::margin(60, 25, 15, 15))
       
-      if (nrow(label_hepi)>0L) {
+      if (nrow(lab_hepi_repel)>0L) {
         if (has_ggrepel) {
           repel_args_hs <- list(
-            data          = label_hepi,
-            mapping       = ggplot2::aes(x=lbl_x, y=lbl_y, label=district),
+            data          = lab_hepi_repel,
+            mapping       = ggplot2::aes(x=lbl_x, y=lbl_y, label=lbl_text),
             inherit.aes   = FALSE, size = LBL_DISTRICT, colour = "grey10",
             max.overlaps  = Inf, box.padding = REPEL_BOX_PAD,
             point.padding = REPEL_PT_PAD, segment.size = 0.3,
@@ -10645,8 +10019,8 @@ if (p_contact_ok) {
         } else {
           p_quad_hepi <- p_quad_hepi +
             ggplot2::geom_text(
-              data = label_hepi,
-              mapping = ggplot2::aes(x=lbl_x, y=lbl_y, label=district),
+              data = lab_hepi_repel,
+              mapping = ggplot2::aes(x=lbl_x, y=lbl_y, label=lbl_text),
               inherit.aes=FALSE, size=LBL_DISTRICT, colour="grey10", hjust=-0.08)
         }
       }
@@ -10894,14 +10268,11 @@ if (!p_contact_ok) {
               .chk(file.path(dir_tables,"HEPI_district_hotspot.csv"))))
 }
 cat("\n────────────────────────────────────────────────────────\n\n")
-.log("Section 2.13 v12 complete (product-of-means index; 80th-pctl priority; green-red fill, outlined dots, subtitle note)")
+.log("Section 2.13 v16 complete (product-of-means index; 80th-pctl priority; note lifted above panel; green-red fill, outlined dots)")
 cat("===================================================\n")
 cat("SECTION 2.13 COMPLETE\n")
 cat("Proceed to section_2_14_lc_attribution.R\n")
 cat("===================================================\n\n")
-
-
-
 
 
 ############################################
@@ -10929,7 +10300,7 @@ cat("===================================================\n\n")
 #     weather raster (lag-0 support) and builds discrete
 #     lag layers instead of LWI layers.
 #   - clim_means must hold precip_mm, NDVI, MNDWI
-#     (ANOMALY_VARS) AND tmin_c (clim_means patch) to
+#     (CLIM_MEAN_VARS) AND tmin_c (clim_means patch) to
 #     build all lag layers — run that patch first.
 ############################################
 
@@ -11444,7 +10815,6 @@ cat("Proceed to section_2_15_kde.R\n")
 cat("===================================================\n\n")
 
 
-
 #new temporal transferability
 #new temporal transferability
 ############################################
@@ -11813,8 +11183,6 @@ cat("\nProceed to section_2_7h_n_tt_modelling.R\n\n")
 
 cat("Files in tt_dir:\n")
 print(list.files(tt_dir))
-
-
 
 
 ############################################
@@ -12962,9 +12330,6 @@ for (f in list.files(tt_dir, pattern = "\\.(csv|png|rds)$")) {
   cat(sprintf("  %s\n", f))
 }
 cat("\n")
-
-
-
 
 
 ############################################
